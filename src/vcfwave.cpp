@@ -467,14 +467,14 @@ int main(int argc, char** argv) {
                                 return (pos >= start && pos < end);
                             };
                             if (overlap(pos1,check_range) || overlap(pos2,check_range)) {
+                                // only the haplotypes that carry the deletion: the sample's
+                                // other haplotype keeps its call
                                 int i = 0;
                                 for (auto &sample2: var2.genotypes) {
-                                    auto del_sample = check_samples[i];
-                                    auto find_del = find(del_sample.begin(), del_sample.end(), 1);
-                                    bool nullify = !(find_del == del_sample.end());
-                                    if (nullify) {
-                                        for (auto &item: sample2) {
-                                            item = ALLELE_NULL2;
+                                    const auto& del_sample = check_samples[i];
+                                    for (size_t j = 0; j < sample2.size() && j < del_sample.size(); ++j) {
+                                        if (del_sample[j] == 1) {
+                                            sample2[j] = ALLELE_NULL2;
                                         }
                                     }
                                     i++;
