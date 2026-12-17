@@ -1,7 +1,7 @@
 # For Debian currently with
 #
 #   cd build
-#   cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo -DZIG=OFF ..
+#   cmake -DCMAKE_BUILD_TYPE=RelWithDebInfo ..
 #   cmake --build .
 #   ctest .
 #   cmake --install .
@@ -22,6 +22,7 @@ find_package(PkgConfig REQUIRED)
 find_package(ZLIB REQUIRED)
 
 include(GNUInstallDirs)
+include(CMakeDependentOption)
 
 feature_summary(
   FATAL_ON_MISSING_REQUIRED_PACKAGES
@@ -30,15 +31,28 @@ feature_summary(
 # ---- Options
 
 option(BUILD_STATIC "Build static binary" OFF)
+cmake_dependent_option(BUILD_STATIC_LIBS "Build static libraries" OFF "NOT BUILD_STATIC" ON)
+cmake_dependent_option(BUILD_POSITION_INDEPENDENT_CODE "Build position-independent code" OFF "BUILD_STATIC_LIBS" ON)
 option(BUILD_DOC "Build documentation" ON)
 option(OPENMP "Enable OpenMP" ON) # disabling does not work because of vcfwave
 option(PROFILING "Enable profiling" OFF)
 option(GPROF "Enable gprof profiling" OFF)
 option(ASAN "Use address sanitiser" OFF)
-option(ZIG "Set to OFF to disable the zig code" ON)
+# Zig is optional and disabled by default: vcfcreatemulti falls back to
+# its legacy C++ implementation (NO_ZIG). Enable the zig code with
+# -DNO_ZIG=OFF (vcfputtogetheragain provides a plain C alternative).
+option(NO_ZIG "Set to OFF to build the zig code for vcfcreatemulti (default ON)" ON)
+option(ZIG "Set to ON to force building the zig code (overrides NO_ZIG)" OFF)
+if (ZIG)
+  # forced on with -DZIG=ON
+elseif (NO_ZIG)
+  set(ZIG OFF)
+else()
+  set(ZIG ON)
+endif()
 option(WFA_GITMODULE "Force local git submodule for WFA2LIB" OFF) # disabled by default now
 find_package(Python COMPONENTS Interpreter QUIET)
-if(Python_Interpreter_FOUND AND NOT BUILD_STATIC)
+if(Python_Interpreter_FOUND AND NOT BUILD_STATIC_LIBS)
   find_package(Python COMPONENTS Interpreter Development QUIET)
   if(Python_Development_FOUND)
     set(PYBIND11_FINDPYTHON ON)
@@ -51,13 +65,24 @@ check_ipo_supported(RESULT ipo_supported OUTPUT output)
 set(EXTRA_FLAGS " ") # otherwise it injects OFF
 
 if (BUILD_STATIC)
-  set(CMAKE_FIND_LIBRARY_SUFFIXES ".a")
+  message(STATUS "vcflib executable linking mode: static")
   set(CMAKE_EXE_LINKER_FLAGS "-static")
-  set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
+  set(CMAKE_FIND_LIBRARY_SUFFIXES ".a")
 else ()
-  set(BUILD_SHARED_LIBS ON)
-  set(CMAKE_POSITION_INDEPENDENT_CODE ON) # for pybind11
+  message(STATUS "vcflib executable linking mode: dynamic")
 endif ()
+
+if (BUILD_STATIC_LIBS)
+  message(STATUS "vcflib library type: static")
+  set(BUILD_SHARED_LIBS OFF)
+else ()
+  message(STATUS "vcflib library type: dynamic")
+  set(BUILD_SHARED_LIBS ON)
+  # We might try building pybind11 bindings
+endif ()
+set(CMAKE_POSITION_INDEPENDENT_CODE ${BUILD_POSITION_INDEPENDENT_CODE})
+message(STATUS "position-independent code: ${CMAKE_POSITION_INDEPENDENT_CODE}")
+
 
 # ---- Dependencies
 
@@ -384,6 +409,11 @@ MESSAGE(STATUS "WFA using include ${WFA_INCLUDE_DIRS}")
 # external project so we can run 'zig build'
 
 if (ZIG)
+if (BUILD_STATIC)
+  set(ZIG_BUILD_FLAGS "-Doptimize=ReleaseFast")
+else()
+  set(ZIG_BUILD_FLAGS "")
+endif()
 ExternalProject_Add(ZIG-EXT
     SOURCE_DIR "${CMAKE_SOURCE_DIR}/src/zig"
     UPDATE_COMMAND ""
@@ -391,7 +421,7 @@ ExternalProject_Add(ZIG-EXT
     INSTALL_COMMAND ""
     BUILD_IN_SOURCE ON
     BUILD_ALWAYS ON
-    BUILD_COMMAND ${CMAKE_SOURCE_DIR}/src/zig/compile.sh # -Drelease-fast=true -freference-trace
+    BUILD_COMMAND ${CMAKE_SOURCE_DIR}/src/zig/compile.sh ${ZIG_BUILD_FLAGS}
 )
 ExternalProject_Get_property(ZIG-EXT SOURCE_DIR)
 set(ZIG_INCLUDE_DIRS ${SOURCE_DIR})
@@ -450,7 +480,7 @@ endif()
 
 # ---- Build all
 
-if (BUILD_SHARED_LIBS)
+if (NOT BUILD_STATIC_LIBS)
   target_link_libraries(vcflib ${WFALIB})
 endif()
 
@@ -472,6 +502,17 @@ if (NOT BUILD_ONLY_LIB)
   endif()
   install(TARGETS ${BINS} ${WFBINS} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
+  # ---- vcfputtogetheragain: plain C alternative to the zig
+  # implementation of vcfcreatemulti. Standalone C, no vcflib/zig
+  # linkage. Uses vcf-std for strict VCFv4.5 field validation.
+  add_executable(vcfputtogetheragain src/vcfputtogetheragain.c src/vcf-std.c)
+  install(TARGETS vcfputtogetheragain RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+  # ---- vcfvalidate: reports VCFv4.5 field errors for every data line
+  # (uses the same vcf-std validator; strict, never lenient)
+  add_executable(vcfvalidate src/vcfvalidate.c src/vcf-std.c)
+  install(TARGETS vcfvalidate RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+
   # ---- Copy scripts
   foreach(SCRIPT ${SCRIPTS})
     install(PROGRAMS ./scripts/${SCRIPT} DESTINATION ${CMAKE_INSTALL_BINDIR} RENAME ${SCRIPT})
@@ -479,8 +520,11 @@ if (NOT BUILD_ONLY_LIB)
 endif()
 
 
-if (NOT BUILD_STATIC AND pybind11_FOUND) # only when not building static and pybind11 is available
+if (NOT BUILD_STATIC_LIBS AND pybind11_FOUND)
   # ---- Python bindings - mostly for testing at this stage
+  # pyvcfstd: bindings for the standalone VCFv4.5 field validator
+  pybind11_add_module(pyvcfstd "${CMAKE_SOURCE_DIR}/src/pyvcfstd.cpp" "${CMAKE_SOURCE_DIR}/src/vcf-std.c")
+  install(TARGETS pyvcfstd LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
   pybind11_add_module(pyvcflib "${CMAKE_SOURCE_DIR}/src/pythonffi.cpp")
   # add_dependencies(pyvcflib CURL::libcurl)
   target_link_libraries(pyvcflib PUBLIC vcflib ${vcflib_LIBS} ${WFALIB})
@@ -490,28 +534,28 @@ endif()
 function(add_pytest TEST_FILE)
   add_test(
       NAME ${TEST_FILE}
-      COMMAND python3 tests/${TEST_FILE}.py
+      COMMAND ${Python_EXECUTABLE} tests/${TEST_FILE}.py
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/test
   )
   SET_TESTS_PROPERTIES(${TEST_FILE}
-      PROPERTIES ENVIRONMENT "LSAN_OPTIONS=suppressions=../test/libasan-suppress.txt;PYTHONPATH=${PROJECT_SOURCE_DIR}/build;LD_LIBRARY_PATH=$ENV{LIBRARY_PATH}:$ENV{GUIX_PROFILE}/lib;PATH=${CMAKE_BINARY_DIR}/bin:$ENV{PATH}")
+      PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_odr_violation=0;LSAN_OPTIONS=suppressions=../test/libasan-suppress.txt;PYTHONPATH=${CMAKE_BINARY_DIR};LD_LIBRARY_PATH=$ENV{LIBRARY_PATH}:$ENV{GUIX_PROFILE}/lib;PATH=${CMAKE_BINARY_DIR}/bin:$ENV{PATH}")
 endfunction()
 
 function(add_pydoctest TEST_FILE)
   add_test(
       NAME ${TEST_FILE}
-      COMMAND python3 -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF pytest/${TEST_FILE}.md
+      COMMAND ${Python_EXECUTABLE} -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF pytest/${TEST_FILE}.md
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/test
   )
   SET_TESTS_PROPERTIES(${TEST_FILE}
       # PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_leaks=1:symbolize=1;LSAN_OPTIONS=verbosity=2:log_threads=1:suppressions=../test/libasan-suppress.txt")
-      PROPERTIES ENVIRONMENT "LSAN_OPTIONS=suppressions=../test/libasan-suppress.txt;PYTHONPATH=${PROJECT_SOURCE_DIR}/build:${PROJECT_SOURCE_DIR}/test/pytest;LD_LIBRARY_PATH=$ENV{LIBRARY_PATH}:$ENV{GUIX_PROFILE}/lib;PATH=${CMAKE_BINARY_DIR}:$ENV{PATH}")
+      PROPERTIES ENVIRONMENT "ASAN_OPTIONS=detect_odr_violation=0;LSAN_OPTIONS=suppressions=../test/libasan-suppress.txt;PYTHONPATH=${CMAKE_BINARY_DIR}:${PROJECT_SOURCE_DIR}/test/pytest;LD_LIBRARY_PATH=$ENV{LIBRARY_PATH}:$ENV{GUIX_PROFILE}/lib;PATH=${CMAKE_BINARY_DIR}:$ENV{PATH}")
 endfunction()
 
 function(add_doctest TEST_FILE)
   add_test(
       NAME ${TEST_FILE}
-      COMMAND python3 -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF ../${TEST_FILE}.md
+      COMMAND ${Python_EXECUTABLE} -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF ../${TEST_FILE}.md
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/test
   )
 endfunction()
@@ -519,7 +563,7 @@ endfunction()
 function(add_pydoctest_fullname TEST_FILE)
   add_test(
       NAME ${TEST_FILE}
-      COMMAND python3 -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF ${TEST_FILE}
+      COMMAND ${Python_EXECUTABLE} -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF ${TEST_FILE}
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/test
   )
 endfunction()
@@ -549,8 +593,14 @@ if (Python_Interpreter_FOUND AND NOT BUILD_ONLY_LIB)
   if (ZIG)
     add_pydoctest(vcfcreatemulti)
   endif (ZIG)
-
+  add_pydoctest(vcfputtogetheragain)
+  add_pydoctest(vcfputtogetheragain-norm)
+  add_pydoctest(vcfvalidate)
   add_pydoctest(vcfnulldotslashdot)
+  add_pydoctest(vcfclassify)
+endif()
+if (TARGET pyvcfstd)
+  add_pydoctest(vcf-std)
 endif()
 if (Python_Interpreter_FOUND)
   add_doctest(doc/vcfintersect)
@@ -581,6 +631,8 @@ if (PANDOC)
         COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcfallelicprimitives.md ./doc/vcfallelicprimitives.md
         COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcfwave.md ./doc/vcfwave.md
         COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcfcreatemulti.md ./doc/vcfcreatemulti.md
+        COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcfputtogetheragain.md ./doc/vcfputtogetheragain.md
+        COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcfputtogetheragain-norm.md ./doc/vcfputtogetheragain-norm.md
         COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcflib-api.md ./doc/vcflib-api.md
         COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/pyvcflib.md ./doc/pyvcflib.md
         # generate man pages from markdown
@@ -592,6 +644,8 @@ if (PANDOC)
         COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcfallelicprimitives.md ./doc/vcfallelicprimitives.md
         COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcfwave.md ./doc/vcfwave.md
         COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcfcreatemulti.md ./doc/vcfcreatemulti.md
+        COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcfputtogetheragain.md ./doc/vcfputtogetheragain.md
+        COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcfputtogetheragain-norm.md ./doc/vcfputtogetheragain-norm.md
         # Documented test cases for Python bindings
         COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/pyvcflib.md ./doc/pyvcflib.md
         COMMAND ${CMAKE_COMMAND} -E copy ./test/pytest/vcflib-api.md ./doc/vcflib-api.md
@@ -612,5 +666,8 @@ if(WFA_GITMODULE)
 endif(WFA_GITMODULE)
 
 install(FILES ${INCLUDES} DESTINATION include/vcflib)
+
+configure_file(${CMAKE_SOURCE_DIR}/vcflib.pc.in ${CMAKE_BINARY_DIR}/vcflib.pc @ONLY)
+install(FILES ${CMAKE_BINARY_DIR}/vcflib.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
 
 install(DIRECTORY ${CMAKE_SOURCE_DIR}/man/ DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)

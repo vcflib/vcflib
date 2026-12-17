@@ -3,16 +3,34 @@ For contributions see
 and
 [commits](https://github.com/vcflib/vcflib/commits/master).
 
-## TODO
-
-- [ ] vcfcreatemulti: fix problem with slow and wrong complex regions (implement backtrack)
-      + [ ] check for indels which are really the same
-      + [ ] combine vcfwave duplicated functionality
-- bgzip
-- tabix -p vcf my_file.vcf.gz
-- pangenie, vg deconstruct, vcfbub
-
 ## ChangeLog ongoing
+
+* Added vcfputtogetheragain, a plain C alternative to the zig implementation of vcfcreatemulti: merges overlapping records back into multi-allelic ones with genotype renumbering (the "put Humpty Dumpty together again" companion to vcfwave). No C++ or zig dependency, ~200x faster on large VCFs, and passes through non-overlapping records verbatim
+* Fixed a use-after-free in the C-to-zig API (var_geno copied the C++ samples map, leaving the zig code with dangling pointers) that crashed vcfcreatemulti with a zig "index out of bounds" panic on files with overlapping multi-allelic records (e.g. samples/scaffold612.phased.vcf); the legacy C++ path was unaffected
+* Added vcf-std, a dependency-free plain C library for strict VCFv4.5 field validation (fixed fields, INFO, FORMAT/sample columns, GT grammar) with descriptive, spec-referencing error messages; vcfputtogetheragain validates every record and --validate enables the expensive per-sample checks
+* Added vcfvalidate, a standalone VCFv4.5 data line validator built on vcf-std: reports all spec violations with line numbers and section references (exit 1 on any error, including empty/header-only files); all regression test outputs are now validated with it as part of the test suite
+* Added pyvcfstd pybind11 bindings and 91 doctests covering the VCF standard field rules; expanded vcfcreatemulti/vcfputtogetheragain regression tests (2 -> 15 cases, including repros from GitHub issue #354 and the scaffold612 crash region)
+* vcfputtogetheragain gained --norm-multiallelic, which mirrors `bcftools norm -m-`: all ALT alleles of multi-allelic input records are kept in the merged record (instead of the zig semantics that drop them), so merged records always satisfy the VCF spec and MULTI=ALTPROBLEM only marks true genotype conflicts - on the scaffold612 sample this fixes 256 previously invalid records
+* Zig is now optional and disabled by default: NO_ZIG=ON means vcfcreatemulti falls back to its legacy C++ implementation; build the zig code with -DNO_ZIG=OFF (or -DZIG=ON)
+* Added guix-container-manifest.scm that allows building Singularity and Docker containers(!)
+
+## ChangeLog v1.0.15 (20260319)
+
+* Fix iterator usage in vcfkeepinfo and vcfremoveaberrantgenotypes (Jukka Matilainen)
+* Fixes for vcfwave (Glenn Hickey)
+* Added include files to build with vg
+* Added pkgconfig support
+* Fix wfa2lib builds and sent upstream
+* Update zig build to 0.15, or later, and fix static build with zig for vcfcreatemulti
+* Create tar ball with static binaries
+* Fix building with git submodules only
+* Download statically linked binaries, singularity and docker containers from https://files.genenetwork.org/software/vcflib/v1.0.15/
+  md5sum:
+  5768540e7bef2db1363e422bc37614c4  vcflib-1.0.15-docker.tar.gz # Docker
+  680cd7675325561636e03274e679d195  vcflib-1.0.15-singularity.pack.gz # Singularity
+  7f60bb29dfb498c1059a33e10e99ac02  vcflib-static-git-v1.0.15-2-g0d40ff1.tar.gz # Static binaries
+
+## ChangeLog v1.0.14 (20250518)
 
 * CMake: Fixed building static libs and shared libs (the previous version just compiled a static lib)
 * Updated zig compile for 0.14 (MichaelK)
