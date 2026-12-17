@@ -29,10 +29,6 @@
 #include "cigar.hpp"
 #include <memory>
 #include <functional>
-#include <htslib/hts.h>
-#include <htslib/tbx.h>
-#include <htslib/bgzf.h>
-#include <htslib/kseq.h>
 #include <Fasta.h>
 
 #include "allele.hpp"
@@ -83,11 +79,6 @@ class VariantCallFile {
 public:
 
     istream* file;
-    htsFile* htsFp;        // htslib file handle for indexed files
-    tbx_t* tbxIdx;         // tabix/csi index structure
-    hts_itr_t* tbxIter;    // iterator for region queries
-    kstring_t tbxStr;      // string buffer for reading lines
-
     bool usingTabix;
     string vcf_header;
 
@@ -125,6 +116,7 @@ public:
     }
 
     bool openFile(const string& filename) {
+        reset();
         file = &_file;
         _file.open(filename.c_str(), ifstream::in);
         parsedHeader = parseHeader();
@@ -134,55 +126,29 @@ public:
     bool openTabix(const string& filename);
 
     bool open(istream& stream) {
+        reset();
         file = &stream;
         parsedHeader = parseHeader();
         return parsedHeader;
     }
 
     bool open(ifstream& stream) {
+        reset();
         file = &stream;
         parsedHeader = parseHeader();
         return parsedHeader;
     }
 
     bool openForOutput(string& headerStr) {
+        reset();
         parsedHeader = parseHeader(headerStr);
         return parsedHeader;
     }
 
     off_t file_pos();
 
-    VariantCallFile(void) :
-        htsFp(NULL),
-        tbxIdx(NULL),
-        tbxIter(NULL),
-        usingTabix(false),
-        parseSamples(true),
-        justSetRegion(false),
-        regionQueryFailed(false),
-        parsedHeader(false)
-    {
-        tbxStr.l = 0;
-        tbxStr.m = 0;
-        tbxStr.s = NULL;
-    }
-
-    ~VariantCallFile(void) {
-        if (usingTabix) {
-            if (tbxIter) {
-                tbx_itr_destroy(tbxIter);
-            }
-            if (tbxIdx) {
-                tbx_destroy(tbxIdx);
-            }
-            if (tbxStr.s) {
-                free(tbxStr.s);
-            }
-            if (htsFp) {
-                hts_close(htsFp);
-            }
-        }
-    }
+    VariantCallFile(void);
+    ~VariantCallFile(void);
 
     bool is_open(void) { return parsedHeader; }
 
@@ -202,6 +168,9 @@ public:
     vector<string> getHeaderLinesFromFile();
 
 private:
+    struct IndexedReader;
+    std::unique_ptr<IndexedReader> indexed;
+    void reset();
     bool firstRecord;
     bool justSetRegion;
     bool regionQueryFailed;
