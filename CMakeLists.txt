@@ -21,10 +21,6 @@ find_package(LibLZMA REQUIRED) # htslib
 find_package(PkgConfig REQUIRED)
 find_package(ZLIB REQUIRED)
 
-set(PYBIND11_FINDPYTHON ON)
-find_package(Python COMPONENTS Interpreter Development REQUIRED)
-find_package(pybind11 CONFIG)
-
 include(GNUInstallDirs)
 
 feature_summary(
@@ -41,6 +37,14 @@ option(GPROF "Enable gprof profiling" OFF)
 option(ASAN "Use address sanitiser" OFF)
 option(ZIG "Set to OFF to disable the zig code" ON)
 option(WFA_GITMODULE "Force local git submodule for WFA2LIB" OFF) # disabled by default now
+find_package(Python COMPONENTS Interpreter QUIET)
+if(Python_Interpreter_FOUND AND NOT BUILD_STATIC)
+  find_package(Python COMPONENTS Interpreter Development QUIET)
+  if(Python_Development_FOUND)
+    set(PYBIND11_FINDPYTHON ON)
+    find_package(pybind11 CONFIG)
+  endif()
+endif()
 include(CheckIPOSupported) # adds lto
 check_ipo_supported(RESULT ipo_supported OUTPUT output)
 
@@ -427,6 +431,19 @@ set(vcflib_LIBS ${CMAKE_THREAD_LIBS_INIT})
 
 
 
+add_executable(test_variant_tabix test/tests/variant_tabix.cpp)
+target_include_directories(test_variant_tabix PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_variant_tabix PRIVATE vcflib)
+if (htslib_LOCAL)
+  target_link_libraries(test_variant_tabix PRIVATE htslib ${htslib_dependencies} ${CURL_LIBRARIES})
+  if (libdeflate_FOUND)
+    target_link_libraries(test_variant_tabix PRIVATE PkgConfig::libdeflate)
+  endif()
+else()
+  target_link_libraries(test_variant_tabix PRIVATE PkgConfig::htslib)
+endif()
+add_test(NAME variant_tabix COMMAND test_variant_tabix)
+
 if(OPENMP)
   target_link_libraries(vcflib OpenMP::OpenMP_CXX)
 endif()
@@ -519,9 +536,11 @@ endfunction()
   add_zigtest()
 endif(ZIG_TEST)
 
-if (pybind11_FOUND)
+if (TARGET pyvcflib)
   add_pytest(realign)
   add_pydoctest(pyvcflib)
+endif()
+if (Python_Interpreter_FOUND AND NOT BUILD_ONLY_LIB)
   add_pydoctest(vcflib-api)
   add_pydoctest(vcf2tsv)
   add_pydoctest(vcfallelicprimitives)
@@ -533,7 +552,9 @@ if (pybind11_FOUND)
 
   add_pydoctest(vcfnulldotslashdot)
 endif()
-add_doctest(doc/vcfintersect)
+if (Python_Interpreter_FOUND)
+  add_doctest(doc/vcfintersect)
+endif()
 
 # ---- Build documentation
 #

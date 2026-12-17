@@ -154,6 +154,7 @@ public:
         usingTabix(false),
         parseSamples(true),
         justSetRegion(false),
+        regionQueryFailed(false),
         parsedHeader(false)
     {
         tbxStr.l = 0;
@@ -190,6 +191,7 @@ public:
 
     bool getNextVariant(Variant& var);
 
+    // On failure, iteration stays exhausted until another region is set.
     bool setRegion(const string& region);
     bool setRegion(const string& seq, long int start, long int end = 0);
     vector<string> getHeaderLinesFromFile();
@@ -197,6 +199,7 @@ public:
 private:
     bool firstRecord;
     bool justSetRegion;
+    bool regionQueryFailed;
     bool usingFile;
     ifstream _file;
     bool parsedHeader;

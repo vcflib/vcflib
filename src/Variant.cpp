@@ -1941,6 +1941,10 @@ bool VariantCallFile::parseHeader(string& hs) {
 }
 
 bool VariantCallFile::getNextVariant(Variant& var) {
+        if (usingTabix && regionQueryFailed) {
+            _done = true;
+            return false;
+        }
         if (firstRecord && !justSetRegion) {
             if (!line.empty() && line.substr(0,1) != "#") {
                 var.parse(line, parseSamples);
@@ -2019,10 +2023,15 @@ bool VariantCallFile::setRegion(const string& region) {
         tbx_itr_destroy(tbxIter);
         tbxIter = NULL;
     }
+    line.clear();
+    justSetRegion = false;
+    regionQueryFailed = false;
     
     // Create new iterator for region
     tbxIter = tbx_itr_querys(tbxIdx, tabix_region.c_str());
     if (!tbxIter) {
+        regionQueryFailed = true;
+        _done = true;
         return false;  // Invalid region
     }
     
@@ -2030,10 +2039,13 @@ bool VariantCallFile::setRegion(const string& region) {
     if (tbx_itr_next(htsFp, tbxIdx, tbxIter, &tbxStr) >= 0) {
         line = string(tbxStr.s);
         justSetRegion = true;
+        _done = false;
         return true;
     } else {
         tbx_itr_destroy(tbxIter);
         tbxIter = NULL;
+        regionQueryFailed = true;
+        _done = true;
         return false;
     }
 }
