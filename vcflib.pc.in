@@ -5,7 +5,7 @@ includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@/vcflib
 
 Name: vcflib
 Version: @BUILD_NUMBER@
-Requires: libwfa2, smithwaterman, fastahack, tabixpp
+Requires: libwfa2, smithwaterman, fastahack, htslib
 Description: C++ library for parsing and manipulating VCF files
 Libs: -L${libdir} -lvcflib
 Cflags: -I${includedir}

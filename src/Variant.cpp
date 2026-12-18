@@ -14,6 +14,10 @@
 #include <SmithWatermanGotoh.h>
 #include "ssw_cpp.hpp"
 #include <regex>
+#include <htslib/hts.h>
+#include <htslib/tbx.h>
+#include <htslib/bgzf.h>
+#include <htslib/kseq.h>
 
 #include "join.h"
 
@@ -1627,6 +1631,75 @@ bool VariantCallFile::openVCF(ifstream& stream) {
 }
 */
 
+struct VariantCallFile::IndexedReader {
+    std::unique_ptr<htsFile, decltype(&hts_close)> fp{nullptr, hts_close};
+    std::unique_ptr<tbx_t, decltype(&tbx_destroy)> idx{nullptr, tbx_destroy};
+    std::unique_ptr<hts_itr_t, decltype(&hts_itr_destroy)> iter{nullptr, hts_itr_destroy};
+    kstring_t str = KS_INITIALIZE;
+
+    ~IndexedReader() { ks_free(&str); }
+};
+
+VariantCallFile::VariantCallFile(void)
+    : file(nullptr), usingTabix(false), parseSamples(true), _done(false),
+      firstRecord(false), justSetRegion(false), regionQueryFailed(false),
+      usingFile(false), parsedHeader(false) {}
+
+VariantCallFile::~VariantCallFile(void) = default;
+
+void VariantCallFile::reset() {
+    indexed.reset();
+    if (_file.is_open()) _file.close();
+    _file.clear();
+    file = nullptr;
+    usingTabix = false;
+    parsedHeader = false;
+    firstRecord = false;
+    justSetRegion = false;
+    regionQueryFailed = false;
+    _done = false;
+    line.clear();
+    header.clear();
+    vcf_header.clear();
+    fileformat.clear();
+    fileDate.clear();
+    source.clear();
+    reference.clear();
+    phasing.clear();
+    infoTypes.clear();
+    infoCounts.clear();
+    formatTypes.clear();
+    formatCounts.clear();
+    sampleNames.clear();
+}
+
+bool VariantCallFile::openTabix(const string& filename) {
+    reset();
+    auto reader = std::make_unique<IndexedReader>();
+    reader->fp.reset(hts_open(filename.c_str(), "r"));
+    if (!reader->fp) {
+        throw std::runtime_error("Failed to open indexed VCF file: " + filename);
+    }
+    if (hts_get_format(reader->fp.get())->compression != bgzf) {
+        throw std::runtime_error("Indexed VCF file is not BGZF compressed: " + filename);
+    }
+
+    reader->idx.reset(tbx_index_load(filename.c_str()));
+    if (!reader->idx) {
+        throw std::runtime_error("Failed to load index for file: " + filename);
+    }
+
+    indexed = std::move(reader);
+    usingTabix = true;
+    try {
+        parsedHeader = parseHeader();
+    } catch (...) {
+        reset();
+        throw;
+    }
+    return parsedHeader;
+}
+
 void VariantCallFile::updateSamples(vector<string>& newSamples) {
     sampleNames = newSamples;
     // regenerate the last line of the header
@@ -1749,18 +1822,22 @@ void VariantCallFile::removeGenoHeaderLine(string const & tag) {
     header = join(newHeader, "\n");
 }
 
+off_t VariantCallFile::file_pos(void) {
+    if (usingTabix) {
+        if (!indexed || !indexed->fp) return -1;
+        BGZF* bgzfFile = hts_get_bgzfp(indexed->fp.get());
+        return bgzfFile ? static_cast<off_t>(bgzf_tell(bgzfFile) >> 16) : -1;
+    }
+    if (!file) return -1;
+    return file->tellg();
+}
+
 vector<string> VariantCallFile::getHeaderLinesFromFile()
 {
     string headerStr = "";
 
     if (usingTabix) {
-        tabixFile->getHeader(headerStr);
-        if (headerStr.empty()) {
-            cerr << "error: no VCF header" << endl;
-            exit(1);
-        }
-        tabixFile->getNextLine(line);
-        firstRecord = true;
+        return split(vcf_header, "\n");
     } else {
         while (std::getline(*file, line)) {
             if (line.substr(0,1) == "#") {
@@ -1784,12 +1861,19 @@ bool VariantCallFile::parseHeader(void) {
     string headerStr = "";
 
     if (usingTabix) {
-        tabixFile->getHeader(headerStr);
-        if (headerStr.empty()) {
-            cerr << "error: no VCF header" << endl;
-            exit(1);
+        int ret;
+        while ((ret = hts_getline(indexed->fp.get(), KS_SEP_LINE, &indexed->str)) >= 0) {
+            if (!indexed->str.l || indexed->str.s[0] != indexed->idx->conf.meta_char) {
+                line.assign(ks_c_str(&indexed->str), ks_len(&indexed->str));
+                break;  // Stop at first non-header line
+            }
+            headerStr.append(ks_c_str(&indexed->str), ks_len(&indexed->str));
+            headerStr.push_back('\n');
         }
-        tabixFile->getNextLine(line);
+        if (ret < -1) throw std::runtime_error("Failed to read indexed VCF header");
+        if (headerStr.empty()) {
+            throw std::runtime_error("error: no VCF header");
+        }
         firstRecord = true;
     } else {
         while (std::getline(*file, line)) {
@@ -1904,6 +1988,14 @@ bool VariantCallFile::parseHeader(string& hs) {
 }
 
 bool VariantCallFile::getNextVariant(Variant& var) {
+        if (!parsedHeader || (!usingTabix && !file)) {
+            _done = true;
+            return false;
+        }
+        if (usingTabix && regionQueryFailed) {
+            _done = true;
+            return false;
+        }
         if (firstRecord && !justSetRegion) {
             if (!line.empty() && line.substr(0,1) != "#") {
                 var.parse(line, parseSamples);
@@ -1911,6 +2003,7 @@ bool VariantCallFile::getNextVariant(Variant& var) {
                 _done = false;
                 return true;
             } else {
+                _done = true;
                 return false;
             }
         }
@@ -1924,13 +2017,30 @@ bool VariantCallFile::getNextVariant(Variant& var) {
                 justSetRegion = false;
                 _done = false;
                 return true;
-            } else if (tabixFile->getNextLine(line)) {
-                var.parse(line, parseSamples);
-                _done = false;
-                return true;
             } else {
-                _done = true;
-                return false;
+                int ret;
+                if (indexed->iter) {
+                    // Reading with region filter
+                    ret = tbx_itr_next(indexed->fp.get(), indexed->idx.get(), indexed->iter.get(), &indexed->str);
+                } else {
+                    // Sequential reading without region
+                    ret = hts_getline(indexed->fp.get(), KS_SEP_LINE, &indexed->str);
+                    // Skip header lines if any
+                    while (ret >= 0 && indexed->str.l && indexed->str.s[0] == indexed->idx->conf.meta_char) {
+                        ret = hts_getline(indexed->fp.get(), KS_SEP_LINE, &indexed->str);
+                    }
+                }
+                if (ret >= 0) {
+                    line.assign(ks_c_str(&indexed->str), ks_len(&indexed->str));
+                    var.parse(line, parseSamples);
+                    _done = false;
+                    return true;
+                } else if (ret == -1) {
+                    _done = true;
+                    return false;
+                } else {
+                    throw std::runtime_error("Failed to read indexed VCF record");
+                }
             }
         } else {
             if (std::getline(*file, line)) {
@@ -1956,21 +2066,38 @@ bool VariantCallFile::setRegion(const string& seq, long int start, long int end)
 
 bool VariantCallFile::setRegion(const string& region) {
     if (!usingTabix) {
-        cerr << "cannot setRegion on a non-tabix indexed file" << endl;
-        exit(1);
+        throw std::runtime_error("cannot setRegion on a non-tabix indexed file");
     }
     // convert between bamtools/freebayes style region string and tabix/samtools style
     regex txt_regex("(\\d+)\\.\\.(\\d+)$");
     string tabix_region = regex_replace(region, txt_regex, "$1-$2");
 
-    if (tabixFile->setRegion(tabix_region)) {
-        if (tabixFile->getNextLine(line)) {
-	    justSetRegion = true;
-            return true;
-        } else {
-            return false;
-        }
+    // Clean up existing iterator if any
+    indexed->iter.reset();
+    line.clear();
+    justSetRegion = false;
+    regionQueryFailed = false;
+    
+    // Create new iterator for region
+    indexed->iter.reset(tbx_itr_querys(indexed->idx.get(), tabix_region.c_str()));
+    if (!indexed->iter) {
+        regionQueryFailed = true;
+        _done = true;
+        return false;  // Invalid region
+    }
+    
+    // Try to read first line in region
+    int ret = tbx_itr_next(indexed->fp.get(), indexed->idx.get(), indexed->iter.get(), &indexed->str);
+    if (ret >= 0) {
+        line.assign(ks_c_str(&indexed->str), ks_len(&indexed->str));
+        justSetRegion = true;
+        _done = false;
+        return true;
     } else {
+        indexed->iter.reset();
+        regionQueryFailed = true;
+        _done = true;
+        if (ret < -1) throw std::runtime_error("Failed to read indexed VCF region: " + region);
         return false;
     }
 }

@@ -5,6 +5,7 @@ and
 
 ## ChangeLog ongoing
 
+* Added CSI-indexed VCF support via htslib, removing the tabixpp dependency. `VariantCallFile::tabixFile` is no longer available and its layout changed; downstream users must update code using that member and rebuild. HTSlib warns when a local index is older than its data file but still loads it; reindex after changing a VCF.
 * Added vcfputtogetheragain, a plain C alternative to the zig implementation of vcfcreatemulti: merges overlapping records back into multi-allelic ones with genotype renumbering (the "put Humpty Dumpty together again" companion to vcfwave). No C++ or zig dependency, ~200x faster on large VCFs, and passes through non-overlapping records verbatim
 * Fixed a use-after-free in the C-to-zig API (var_geno copied the C++ samples map, leaving the zig code with dangling pointers) that crashed vcfcreatemulti with a zig "index out of bounds" panic on files with overlapping multi-allelic records (e.g. samples/scaffold612.phased.vcf); the legacy C++ path was unaffected
 * Added vcf-std, a dependency-free plain C library for strict VCFv4.5 field validation (fixed fields, INFO, FORMAT/sample columns, GT grammar) with descriptive, spec-referencing error messages; vcfputtogetheragain validates every record and --validate enables the expensive per-sample checks

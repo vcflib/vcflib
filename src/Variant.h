@@ -29,7 +29,6 @@
 #include "cigar.hpp"
 #include <memory>
 #include <functional>
-#include <tabix.hpp>
 #include <Fasta.h>
 
 #include "allele.hpp"
@@ -80,8 +79,6 @@ class VariantCallFile {
 public:
 
     istream* file;
-    Tabix* tabixFile;
-
     bool usingTabix;
     string vcf_header;
 
@@ -119,56 +116,39 @@ public:
     }
 
     bool openFile(const string& filename) {
+        reset();
         file = &_file;
         _file.open(filename.c_str(), ifstream::in);
         parsedHeader = parseHeader();
         return parsedHeader;
     }
 
-    bool openTabix(const string& filename) {
-        usingTabix = true;
-        // Tabix does not modify the string, better to keep rest of the interface clean
-        tabixFile = new Tabix(const_cast<string&>(filename));
-        parsedHeader = parseHeader();
-        return parsedHeader;
-    }
+    bool openTabix(const string& filename);
 
     bool open(istream& stream) {
+        reset();
         file = &stream;
         parsedHeader = parseHeader();
         return parsedHeader;
     }
 
     bool open(ifstream& stream) {
+        reset();
         file = &stream;
         parsedHeader = parseHeader();
         return parsedHeader;
     }
 
     bool openForOutput(string& headerStr) {
+        reset();
         parsedHeader = parseHeader(headerStr);
         return parsedHeader;
     }
 
-    off_t file_pos() {
-        if (usingTabix) {
-            return tabixFile->file_pos();
-        }
-        return file->tellg();
-    }
+    off_t file_pos();
 
-    VariantCallFile(void) :
-        usingTabix(false),
-        parseSamples(true),
-        justSetRegion(false),
-        parsedHeader(false)
-    { }
-
-    ~VariantCallFile(void) {
-        if (usingTabix) {
-            delete tabixFile;
-        }
-    }
+    VariantCallFile(void);
+    ~VariantCallFile(void);
 
     bool is_open(void) { return parsedHeader; }
 
@@ -182,13 +162,18 @@ public:
 
     bool getNextVariant(Variant& var);
 
+    // On failure, iteration stays exhausted until another region is set.
     bool setRegion(const string& region);
     bool setRegion(const string& seq, long int start, long int end = 0);
     vector<string> getHeaderLinesFromFile();
 
 private:
+    struct IndexedReader;
+    std::unique_ptr<IndexedReader> indexed;
+    void reset();
     bool firstRecord;
     bool justSetRegion;
+    bool regionQueryFailed;
     bool usingFile;
     ifstream _file;
     bool parsedHeader;

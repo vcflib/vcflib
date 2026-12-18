@@ -20,7 +20,6 @@ find_package(BZip2 REQUIRED)   # htslib
 find_package(LibLZMA REQUIRED) # htslib
 find_package(PkgConfig REQUIRED)
 find_package(ZLIB REQUIRED)
-find_package(pybind11 CONFIG)
 
 include(GNUInstallDirs)
 include(CMakeDependentOption)
@@ -52,6 +51,14 @@ else()
   set(ZIG ON)
 endif()
 option(WFA_GITMODULE "Force local git submodule for WFA2LIB" OFF) # disabled by default now
+find_package(Python COMPONENTS Interpreter QUIET)
+if(Python_Interpreter_FOUND AND NOT BUILD_STATIC_LIBS)
+  find_package(Python COMPONENTS Interpreter Development QUIET)
+  if(Python_Development_FOUND)
+    set(PYBIND11_FINDPYTHON ON)
+    find_package(pybind11 CONFIG)
+  endif()
+endif()
 include(CheckIPOSupported) # adds lto
 check_ipo_supported(RESULT ipo_supported OUTPUT output)
 
@@ -67,8 +74,10 @@ endif ()
 
 if (BUILD_STATIC_LIBS)
   message(STATUS "vcflib library type: static")
+  set(VCFLIB_LIB_TYPE STATIC)
 else ()
   message(STATUS "vcflib library type: dynamic")
+  set(VCFLIB_LIB_TYPE SHARED)
   # We might try building pybind11 bindings
 endif ()
 set(CMAKE_POSITION_INDEPENDENT_CODE ${BUILD_POSITION_INDEPENDENT_CODE})
@@ -87,7 +96,7 @@ find_package(Threads)
 set_package_properties(Threads PROPERTIES TYPE REQUIRED)
 
 pkg_check_modules(htslib IMPORTED_TARGET htslib)   # Optionally builds from contrib/
-pkg_check_modules(tabixpp IMPORTED_TARGET tabixpp) # Optionally builds from contrib/
+pkg_check_modules(libdeflate IMPORTED_TARGET libdeflate)
 
 # ---- Build switches
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ${ipo_supported})
@@ -146,16 +155,6 @@ if(NOT htslib_FOUND)
   message(STATUS "Using included htslib")
   include(FindCURL) # for htslib
   set(htslib_LOCAL contrib/tabixpp/htslib)
-  set(tabixpp_FOUND OFF) # also build tabixpp if htslib is missing
-endif()
-
-if(NOT tabixpp_FOUND)
-  message(STATUS "Using included tabixpp")
-  set(tabixpp_LOCAL contrib/tabixpp)
-  include_directories(contrib/tabixpp)
-  set(tabixpp_SOURCE
-    contrib/tabixpp/tabix.cpp
-  )
 endif()
 
 if(WFA_GITMODULE)
@@ -204,12 +203,7 @@ set(vcflib_SOURCE
     contrib/c-progress-bar/progress.c
 )
 
-if (tabixpp_LOCAL) # add the tabixpp source file
-    list(APPEND vcflib_SOURCE ${tabixpp_SOURCE})
-    list(APPEND INCLUDES ${tabixpp_LOCAL}/tabix.hpp)
-endif()
-
-add_library(vcflib
+add_library(vcflib ${VCFLIB_LIB_TYPE}
     ${vcflib_SOURCE}
     )
 
@@ -440,27 +434,40 @@ else (ZIG)
   add_definitions(-DNO_ZIG=1)
 endif (ZIG)
 
-if (htslib_LOCAL)
-  target_link_libraries(vcflib htslib)
-  set(vcflib_LIBS curl deflate) # local build requires linking curl explicitly
-else ()
-  target_link_libraries(vcflib PkgConfig::htslib)
-  set(vcflib_LIBS hts)
-endif()
-
 list(APPEND htslib_dependencies
   lzma
   z
   bz2
 )
 
-list(APPEND vcflib_LIBS
-  ${CMAKE_THREAD_LIBS_INIT}
-  ${htslib_dependencies} # linking htslib for everything is not needed if we have our own bgzip reader
-)
+if (htslib_LOCAL)
+  # When using local htslib, link all its dependencies directly to vcflib
+  if (libdeflate_FOUND)
+    target_link_libraries(vcflib htslib ${htslib_dependencies} ${CURL_LIBRARIES} PkgConfig::libdeflate)
+  else()
+    target_link_libraries(vcflib htslib ${htslib_dependencies} ${CURL_LIBRARIES})
+  endif()
+else ()
+  target_link_libraries(vcflib PkgConfig::htslib)
+endif()
 
-if (NOT tabixpp_LOCAL)
-  target_link_libraries(vcflib PkgConfig::tabixpp)
+# vcflib_LIBS is used for binaries that link against vcflib
+# No need to add htslib_dependencies again since they're already linked into vcflib
+set(vcflib_LIBS ${CMAKE_THREAD_LIBS_INIT})
+
+if (NOT DEFINED BUILD_TESTING OR BUILD_TESTING)
+  add_executable(test_variant_tabix test/tests/variant_tabix.cpp)
+  target_include_directories(test_variant_tabix PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(test_variant_tabix PRIVATE vcflib ${vcflib_LIBS})
+  if (htslib_LOCAL)
+    target_link_libraries(test_variant_tabix PRIVATE htslib ${htslib_dependencies} ${CURL_LIBRARIES})
+    if (libdeflate_FOUND)
+      target_link_libraries(test_variant_tabix PRIVATE PkgConfig::libdeflate)
+    endif()
+  else()
+    target_link_libraries(test_variant_tabix PRIVATE PkgConfig::htslib)
+  endif()
+  add_test(NAME variant_tabix COMMAND test_variant_tabix)
 endif()
 
 if(OPENMP)
@@ -509,13 +516,11 @@ if (NOT BUILD_ONLY_LIB)
 endif()
 
 
-if (NOT BUILD_STATIC_LIBS) # only when building dynamic libraries
+if (NOT BUILD_STATIC_LIBS AND pybind11_FOUND)
   # ---- Python bindings - mostly for testing at this stage
-  if (pybind11_FOUND)
-    # pyvcfstd: bindings for the standalone VCFv4.5 field validator
-    pybind11_add_module(pyvcfstd "${CMAKE_SOURCE_DIR}/src/pyvcfstd.cpp" "${CMAKE_SOURCE_DIR}/src/vcf-std.c")
-    install(TARGETS pyvcfstd LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
-  endif()
+  # pyvcfstd: bindings for the standalone VCFv4.5 field validator
+  pybind11_add_module(pyvcfstd "${CMAKE_SOURCE_DIR}/src/pyvcfstd.cpp" "${CMAKE_SOURCE_DIR}/src/vcf-std.c")
+  install(TARGETS pyvcfstd LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
   pybind11_add_module(pyvcflib "${CMAKE_SOURCE_DIR}/src/pythonffi.cpp")
   # add_dependencies(pyvcflib CURL::libcurl)
   target_link_libraries(pyvcflib PUBLIC vcflib ${vcflib_LIBS} ${WFALIB})
@@ -525,7 +530,7 @@ endif()
 function(add_pytest TEST_FILE)
   add_test(
       NAME ${TEST_FILE}
-      COMMAND python3 tests/${TEST_FILE}.py
+      COMMAND ${Python_EXECUTABLE} tests/${TEST_FILE}.py
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/test
   )
   SET_TESTS_PROPERTIES(${TEST_FILE}
@@ -535,7 +540,7 @@ endfunction()
 function(add_pydoctest TEST_FILE)
   add_test(
       NAME ${TEST_FILE}
-      COMMAND python3 -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF pytest/${TEST_FILE}.md
+      COMMAND ${Python_EXECUTABLE} -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF pytest/${TEST_FILE}.md
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/test
   )
   SET_TESTS_PROPERTIES(${TEST_FILE}
@@ -546,7 +551,7 @@ endfunction()
 function(add_doctest TEST_FILE)
   add_test(
       NAME ${TEST_FILE}
-      COMMAND python3 -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF ../${TEST_FILE}.md
+      COMMAND ${Python_EXECUTABLE} -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF ../${TEST_FILE}.md
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/test
   )
 endfunction()
@@ -554,7 +559,7 @@ endfunction()
 function(add_pydoctest_fullname TEST_FILE)
   add_test(
       NAME ${TEST_FILE}
-      COMMAND python3 -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF ${TEST_FILE}
+      COMMAND ${Python_EXECUTABLE} -m doctest -o NORMALIZE_WHITESPACE -o REPORT_UDIFF ${TEST_FILE}
       WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/test
   )
 endfunction()
@@ -571,26 +576,31 @@ endfunction()
   add_zigtest()
 endif(ZIG_TEST)
 
-if (NOT BUILD_STATIC_LIBS)
+if (TARGET pyvcflib)
   add_pytest(realign)
   add_pydoctest(pyvcflib)
 endif()
-add_pydoctest(vcflib-api)
-add_pydoctest(vcf2tsv)
-add_pydoctest(vcfallelicprimitives)
-add_pydoctest(vcfwave)
-add_pydoctest(vcffilter)
-if (ZIG)
-  add_pydoctest(vcfcreatemulti)
-endif (ZIG)
-add_pydoctest(vcfputtogetheragain)
-add_pydoctest(vcf-std)
-add_pydoctest(vcfputtogetheragain-norm)
-add_pydoctest(vcfvalidate)
-
-add_pydoctest(vcfnulldotslashdot)
-add_pydoctest(vcfclassify)
-add_doctest(doc/vcfintersect)
+if (Python_Interpreter_FOUND AND NOT BUILD_ONLY_LIB)
+  add_pydoctest(vcflib-api)
+  add_pydoctest(vcf2tsv)
+  add_pydoctest(vcfallelicprimitives)
+  add_pydoctest(vcfwave)
+  add_pydoctest(vcffilter)
+  if (ZIG)
+    add_pydoctest(vcfcreatemulti)
+  endif (ZIG)
+  add_pydoctest(vcfputtogetheragain)
+  add_pydoctest(vcfputtogetheragain-norm)
+  add_pydoctest(vcfvalidate)
+  add_pydoctest(vcfnulldotslashdot)
+  add_pydoctest(vcfclassify)
+endif()
+if (TARGET pyvcfstd)
+  add_pydoctest(vcf-std)
+endif()
+if (Python_Interpreter_FOUND)
+  add_doctest(doc/vcfintersect)
+endif()
 
 # ---- Build documentation
 #
