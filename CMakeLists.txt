@@ -74,10 +74,10 @@ endif ()
 
 if (BUILD_STATIC_LIBS)
   message(STATUS "vcflib library type: static")
-  set(BUILD_SHARED_LIBS OFF)
+  set(VCFLIB_LIB_TYPE STATIC)
 else ()
   message(STATUS "vcflib library type: dynamic")
-  set(BUILD_SHARED_LIBS ON)
+  set(VCFLIB_LIB_TYPE SHARED)
   # We might try building pybind11 bindings
 endif ()
 set(CMAKE_POSITION_INDEPENDENT_CODE ${BUILD_POSITION_INDEPENDENT_CODE})
@@ -157,8 +157,6 @@ if(NOT htslib_FOUND)
   set(htslib_LOCAL contrib/tabixpp/htslib)
 endif()
 
-
-
 if(WFA_GITMODULE)
   set(WFA_LOCAL contrib/WFA2-lib)
 endif()
@@ -205,9 +203,7 @@ set(vcflib_SOURCE
     contrib/c-progress-bar/progress.c
 )
 
-
-
-add_library(vcflib
+add_library(vcflib ${VCFLIB_LIB_TYPE}
     ${vcflib_SOURCE}
     )
 
@@ -459,20 +455,20 @@ endif()
 # No need to add htslib_dependencies again since they're already linked into vcflib
 set(vcflib_LIBS ${CMAKE_THREAD_LIBS_INIT})
 
-
-
-add_executable(test_variant_tabix test/tests/variant_tabix.cpp)
-target_include_directories(test_variant_tabix PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_variant_tabix PRIVATE vcflib)
-if (htslib_LOCAL)
-  target_link_libraries(test_variant_tabix PRIVATE htslib ${htslib_dependencies} ${CURL_LIBRARIES})
-  if (libdeflate_FOUND)
-    target_link_libraries(test_variant_tabix PRIVATE PkgConfig::libdeflate)
+if (NOT DEFINED BUILD_TESTING OR BUILD_TESTING)
+  add_executable(test_variant_tabix test/tests/variant_tabix.cpp)
+  target_include_directories(test_variant_tabix PRIVATE ${CMAKE_SOURCE_DIR}/src)
+  target_link_libraries(test_variant_tabix PRIVATE vcflib ${vcflib_LIBS})
+  if (htslib_LOCAL)
+    target_link_libraries(test_variant_tabix PRIVATE htslib ${htslib_dependencies} ${CURL_LIBRARIES})
+    if (libdeflate_FOUND)
+      target_link_libraries(test_variant_tabix PRIVATE PkgConfig::libdeflate)
+    endif()
+  else()
+    target_link_libraries(test_variant_tabix PRIVATE PkgConfig::htslib)
   endif()
-else()
-  target_link_libraries(test_variant_tabix PRIVATE PkgConfig::htslib)
+  add_test(NAME variant_tabix COMMAND test_variant_tabix)
 endif()
-add_test(NAME variant_tabix COMMAND test_variant_tabix)
 
 if(OPENMP)
   target_link_libraries(vcflib OpenMP::OpenMP_CXX)

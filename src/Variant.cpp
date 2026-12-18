@@ -18,7 +18,6 @@
 #include <htslib/tbx.h>
 #include <htslib/bgzf.h>
 #include <htslib/kseq.h>
-#include <htslib/hfile.h>
 
 #include "join.h"
 
@@ -1636,9 +1635,9 @@ struct VariantCallFile::IndexedReader {
     std::unique_ptr<htsFile, decltype(&hts_close)> fp{nullptr, hts_close};
     std::unique_ptr<tbx_t, decltype(&tbx_destroy)> idx{nullptr, tbx_destroy};
     std::unique_ptr<hts_itr_t, decltype(&hts_itr_destroy)> iter{nullptr, hts_itr_destroy};
-    kstring_t str{0, 0, nullptr};
+    kstring_t str = KS_INITIALIZE;
 
-    ~IndexedReader() { free(str.s); }
+    ~IndexedReader() { ks_free(&str); }
 };
 
 VariantCallFile::VariantCallFile(void)
@@ -1825,8 +1824,9 @@ void VariantCallFile::removeGenoHeaderLine(string const & tag) {
 
 off_t VariantCallFile::file_pos(void) {
     if (usingTabix) {
+        if (!indexed || !indexed->fp) return -1;
         BGZF* bgzfFile = hts_get_bgzfp(indexed->fp.get());
-        return bgzfFile && !bgzfFile->mt ? htell(bgzfFile->fp) : -1;
+        return bgzfFile ? static_cast<off_t>(bgzf_tell(bgzfFile) >> 16) : -1;
     }
     if (!file) return -1;
     return file->tellg();
@@ -1864,10 +1864,11 @@ bool VariantCallFile::parseHeader(void) {
         int ret;
         while ((ret = hts_getline(indexed->fp.get(), KS_SEP_LINE, &indexed->str)) >= 0) {
             if (!indexed->str.l || indexed->str.s[0] != indexed->idx->conf.meta_char) {
-                line = string(indexed->str.s);
+                line.assign(ks_c_str(&indexed->str), ks_len(&indexed->str));
                 break;  // Stop at first non-header line
             }
-            headerStr += string(indexed->str.s) + "\n";
+            headerStr.append(ks_c_str(&indexed->str), ks_len(&indexed->str));
+            headerStr.push_back('\n');
         }
         if (ret < -1) throw std::runtime_error("Failed to read indexed VCF header");
         if (headerStr.empty()) {
@@ -2030,7 +2031,7 @@ bool VariantCallFile::getNextVariant(Variant& var) {
                     }
                 }
                 if (ret >= 0) {
-                    line = string(indexed->str.s);
+                    line.assign(ks_c_str(&indexed->str), ks_len(&indexed->str));
                     var.parse(line, parseSamples);
                     _done = false;
                     return true;
@@ -2088,7 +2089,7 @@ bool VariantCallFile::setRegion(const string& region) {
     // Try to read first line in region
     int ret = tbx_itr_next(indexed->fp.get(), indexed->idx.get(), indexed->iter.get(), &indexed->str);
     if (ret >= 0) {
-        line = string(indexed->str.s);
+        line.assign(ks_c_str(&indexed->str), ks_len(&indexed->str));
         justSetRegion = true;
         _done = false;
         return true;

@@ -143,12 +143,20 @@ void testReadErrorsAndOffsets(const std::filesystem::path& directory, int minShi
         vcflib::VariantCallFile reader;
         require(reader.open(filename.string()), "Could not open large VCF");
         vcflib::Variant variant(reader);
-        for (int i = 1; i <= 15000; ++i) {
+        for (int i = 1; i <= 1000; ++i) {
+            expectVariant(reader, variant, "chr1", i);
+        }
+        const auto earlierPos = reader.file_pos();
+        require(earlierPos >= 0 && static_cast<std::uintmax_t>(earlierPos) <= size,
+                "Early file position must be a physical compressed-file offset");
+        for (int i = 1001; i <= 15000; ++i) {
             expectVariant(reader, variant, "chr1", i);
         }
         const auto position = reader.file_pos();
         require(position >= 0 && static_cast<std::uintmax_t>(position) <= size,
                 "File position must be a physical compressed-file offset");
+        require(position > earlierPos,
+                "File position must advance across BGZF blocks");
     }
 
     std::filesystem::resize_file(filename, size * 3 / 4);
@@ -204,6 +212,35 @@ void testRepeatedRegions(const std::filesystem::path& directory, int minShift,
     }
 }
 
+void testEmptyVcf(const std::filesystem::path& directory, int minShift,
+                  const std::string& suffix) {
+    const auto filename = directory / ("empty-" + suffix + ".vcf.gz");
+    const std::string contents =
+        "##fileformat=VCFv4.2\n"
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n";
+    BGZF* output = bgzf_open(filename.string().c_str(), "w");
+    require(output != nullptr, "Could not create empty BGZF VCF");
+    const auto bytesWritten = bgzf_write(output, contents.data(), contents.size());
+    const int closeResult = bgzf_close(output);
+    require(bytesWritten >= 0 && static_cast<std::size_t>(bytesWritten) == contents.size()
+            && closeResult == 0, "Could not write empty BGZF VCF");
+    require(tbx_index_build(filename.string().c_str(), minShift, &tbx_conf_vcf) == 0,
+            "Could not index empty BGZF VCF");
+
+    vcflib::VariantCallFile reader;
+    require(reader.open(filename.string()), "Could not open header-only indexed VCF");
+    const auto header = reader.getHeaderLinesFromFile();
+    require(header.size() >= 2 && header[0] == "##fileformat=VCFv4.2",
+            "Header-only indexed VCF must expose its header lines");
+    vcflib::Variant variant(reader);
+    require(!reader.getNextVariant(variant),
+            "Header-only indexed VCF must yield no variants");
+    require(!reader.setRegion("chr1:1-10"),
+            "Region query on header-only indexed VCF should return false");
+    require(!reader.getNextVariant(variant),
+            "Header-only indexed VCF must remain exhausted after empty region query");
+}
+
 void testOlderIndex(const std::filesystem::path& directory, int minShift,
                     const std::string& suffix) {
     const auto filename = directory / ("variants-" + suffix + ".vcf.gz");
@@ -234,6 +271,8 @@ int main() {
             testRepeatedRegions(directory, 14, "csi");
             testOlderIndex(directory, 0, "tbi");
             testOlderIndex(directory, 14, "csi");
+            testEmptyVcf(directory, 0, "tbi");
+            testEmptyVcf(directory, 14, "csi");
             testReadErrorsAndOffsets(directory, 0, "tbi");
             testReadErrorsAndOffsets(directory, 14, "csi");
         } catch (...) {
