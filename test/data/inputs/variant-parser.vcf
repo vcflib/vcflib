@@ -1,0 +1,11 @@
+##fileformat=VCFv4.2
+##INFO=<ID=AC,Number=A,Type=Integer,Description="Allele count">
+##INFO=<ID=HGVS,Number=1,Type=String,Description="Protein change">
+##INFO=<ID=B64,Number=1,Type=String,Description="Base64 text">
+##INFO=<ID=E,Number=1,Type=String,Description="Empty value">
+##INFO=<ID=F,Number=0,Type=Flag,Description="A flag">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	s1	s2
+chr1	100	equals	A	T	50	PASS	AC=1;HGVS=p.(Leu54=);F;B64=YWJj=	GT	0|1	1|1
+chr1	200	plain	A	T	40	PASS	AC=1;E=;F	GT	0|1	1|1
+chr1	300	emptyqual	A	T		PASS	AC=1	GT	0|1	1|1

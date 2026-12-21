@@ -142,16 +142,16 @@ void Variant::parse(string& line, bool parseSamples) {
             if (field == ".") {
                 continue;
             }
-            vector<string> kv = split(field, '='); // note that field gets split in place
-            const auto& key = kv.at(0);
-            if (kv.size() == 2) {
-                split(kv.at(1), ',', info[key]); // value gets split in place
-                infoOrderedKeys.push_back(key);
-            } else if (kv.size() == 1) {
+            // only the first '=' separates key and value: the value can contain
+            // more, as in the HGVS p.(Leu54=)
+            const auto eq = field.find('=');
+            const string key = field.substr(0, eq);
+            if (eq != string::npos) {
+                split(field.substr(eq + 1), ',', info[key]);
+            } else {
                 infoFlags[key] = true;
-                infoOrderedKeys.push_back(key);
             }
-            // malformed fields with double '=' are silently skipped
+            infoOrderedKeys.push_back(key);
         }
     }
     // check if we have samples specified

@@ -590,6 +590,7 @@ add_pydoctest(vcfvalidate)
 
 add_pydoctest(vcfnulldotslashdot)
 add_pydoctest(vcfclassify)
+add_pydoctest(variant-parser)
 add_doctest(doc/vcfintersect)
 
 # ---- Build documentation
