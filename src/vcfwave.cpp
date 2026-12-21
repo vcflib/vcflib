@@ -347,6 +347,8 @@ int main(int argc, char** argv) {
                         }
                         if (var.info["AN"].size() > alt_index) {
                             AN = stoi(var.info["AN"].at(alt_index));
+                        } else if (!var.info["AN"].empty()) {
+                            AN = stoi(var.info["AN"].at(0));
                         }
                     }
                     const auto relpos = wfpos - var.position;
@@ -407,10 +409,22 @@ int main(int argc, char** argv) {
                 if (ref != aligned) {
                     auto ntag = to_string(v.pos1) + ":" + ref + "/" + aligned + "_" + to_string(v.is_inv) + "_"+ v.AT_alt; 
                     if (track_variants.count(ntag)>0 && track_variants[ntag].AN == v.AN) { // this variant already exists
-                        track_variants[ntag].AC += v.AC;
+                        auto& tv = track_variants[ntag];
+                        if (tv.AC > -1 && v.AC > -1) {
+                            tv.AC += v.AC;
+                        }
                         // Check AN number is equal so we can compute AF by addition
-                        //assert(track_variants[ntag].AN == v.AN);
-                        track_variants[ntag].AF += v.AF;
+                        //assert(tv.AN == v.AN);
+                        if (tv.AF > -1 && v.AF > -1) {
+                            tv.AF += v.AF;
+                        }
+                        for (size_t s = 0; s < tv.genotypes.size() && s < v.genotypes.size(); ++s) {
+                            for (size_t h = 0; h < tv.genotypes[s].size() && h < v.genotypes[s].size(); ++h) {
+                                if (v.genotypes[s][h] == 1) {
+                                    tv.genotypes[s][h] = 1;
+                                }
+                            }
+                        }
                     }
                     else {
                         track_variants[ntag] = v;

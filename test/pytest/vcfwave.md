@@ -171,6 +171,21 @@ a	281	>1>9	AGCCGGGGCAGAAAGTTCTTCCTTGAATGTGGTCATCTGCATTTCAGCTCAGGAATCCTGCAAAAGACA
 
 Note the `INV=YES' info.
 
+## Shared primitive alleles across multiallelic ALTs
+
+When a multiallelic record lacks `INFO/AT` and two ALT alleles decompose into the same primitive allele, `vcfwave` merges them into one output record, summing `AC`/`AF`, keeping scalar `AN` (`Number=1`), and uniting carrier genotypes (including compound heterozygotes such as `1|2` -> `1|1`):
+
+```python
+>>> sh("printf '##fileformat=VCFv4.2\\n##INFO=<ID=AC,Number=A,Type=Integer,Description=\"Allele count\">\\n##INFO=<ID=AF,Number=A,Type=Float,Description=\"Allele frequency\">\\n##INFO=<ID=AN,Number=1,Type=Integer,Description=\"Total alleles\">\\n##FORMAT=<ID=GT,Number=1,Type=String,Description=\"Genotype\">\\n#CHROM\\tPOS\\tID\\tREF\\tALT\\tQUAL\\tFILTER\\tINFO\\tFORMAT\\tS1\\tS2\\tS3\\nchr1\\t10\\tm1\\tACGTTGCAGTACGATCGATG\\tACCTTGCAGTACGATCGATGAAT,ACCTTGCAGTACGATCGATGCCC\\t60\\tPASS\\tAC=2,2;AF=0.333333,0.333333;AN=6\\tGT\\t0|1\\t2|0\\t1|2\\nchr1\\t50\\tm2\\tACGTTGCAGTACGATCGATG\\tACCTTGCAGTACGATCGATGAAT,ACCTTGCAGTACGATCGATGCCC\\t60\\tPASS\\t.\\tGT\\t0|1\\t2|0\\t1|2\\n' | vcfwave --quiet | grep -v '^#'")
+chr1	12	m1_1	G	C	60	.	AC=4;AF=0.666666;AN=6;ORIGIN=chr1:10;LEN=1;TYPE=snp	GT	0|1	1|0	1|1
+chr1	29	m1_2	G	GAAT	60	.	AC=2;AF=0.333333;AN=6;ORIGIN=chr1:10;LEN=3;TYPE=ins	GT	0|1	0|0	1|0
+chr1	29	m1_3	G	GCCC	60	.	AC=2;AF=0.333333;AN=6;ORIGIN=chr1:10;LEN=3;TYPE=ins	GT	0|0	1|0	0|1
+chr1	52	m2_1	G	C	60	.	ORIGIN=chr1:50;LEN=1;TYPE=snp	GT	0|1	1|0	1|1
+chr1	69	m2_2	G	GAAT	60	.	ORIGIN=chr1:50;LEN=3;TYPE=ins	GT	0|1	0|0	1|0
+chr1	69	m2_3	G	GCCC	60	.	ORIGIN=chr1:50;LEN=3;TYPE=ins	GT	0|0	1|0	0|1
+
+```
+
 # VALIDATING GENERATED OUTPUT
 
 The VCF output of every regression run above is validated with
