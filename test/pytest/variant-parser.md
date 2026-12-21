@@ -38,6 +38,16 @@ emptyqual       0
 
 ```
 
+A bgzipped, indexed file with a header and no records is done after the first
+read, so tools that loop until `done()`, such as vcfaddinfo, stop:
+
+```python
+>>> sh("timeout 20 vcfaddinfo data/inputs/variant-parser.vcf data/inputs/header-only.vcf.gz | grep -vc '^#'; echo exit ${PIPESTATUS[0]}")
+3
+exit 0
+
+```
+
 ## Source code
 
 [Variant.cpp](../../src/Variant.cpp)

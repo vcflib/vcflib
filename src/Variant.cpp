@@ -1912,6 +1912,7 @@ bool VariantCallFile::getNextVariant(Variant& var) {
                 _done = false;
                 return true;
             } else {
+                _done = true; // the file has a header and no records
                 return false;
             }
         }

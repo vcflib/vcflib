@@ -160,6 +160,8 @@ public:
     VariantCallFile(void) :
         usingTabix(false),
         parseSamples(true),
+        _done(false),
+        firstRecord(false),
         justSetRegion(false),
         parsedHeader(false)
     { }
