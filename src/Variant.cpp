@@ -133,6 +133,7 @@ void Variant::parse(string& line, bool parseSamples) {
         altAlleleIndexes[*a] = n;
     }
 
+    quality = 0; // convert() leaves its target alone when the column is empty
     convert(fields.at(5), quality);
     filter = fields.at(6);
     // Process the INFO fields

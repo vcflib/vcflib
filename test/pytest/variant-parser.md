@@ -27,6 +27,17 @@ emptyqual       AC=1
 
 ```
 
+An empty QUAL is read as 0, as `.` is, and not as the QUAL of the record
+before it (40 here):
+
+```python
+>>> sh("vcfcat data/inputs/variant-parser.vcf tmp/none.vcf | grep -v '^#' | cut -f 3,6")
+equals  50
+plain   40
+emptyqual       0
+
+```
+
 ## Source code
 
 [Variant.cpp](../../src/Variant.cpp)
