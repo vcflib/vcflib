@@ -120,10 +120,12 @@ grch38#chr4	10158244	>3655>3662_2	CCCCCACCCCCACC	C	60	.	AC=3;AF=0.033708;AN=89;A
 grch38#chr4	10158245	>3655>3662_3	CCCCACCCCCACC	C	60	.	AC=64;AF=0.719101;AN=89;AT=>3655>3656>3657>3658>3659>3660>3662,>3655>3656>3660>3662;NS=45;LV=0;ORIGIN=grch38#chr4:10158243;LEN=12;TYPE=del	GT	0|0	1|1	1|1	1|0	0|1	0|0	0|1	0|1	1|1	1|1	1|1	1|1	1|1	1|1	1|1	0|0	1|1	1|1	1|1	1|0	1|0	1|0	1|0	1|1	1|1	1|0	1|1	1|1	0|0	1|0	1|1	0|1	1|1	1|1	0|1	1|0	1|1	1|1	0|1	1|1	1|1	1|0	1|0	1|1	0
 grch38#chr4	10158251	>3655>3662_4	CCCCACC	C	60	.	AC=3;AF=0.033708;AN=89;AT=>3655>3656>3657>3658>3659>3660>3662,>3655>3656>3657>3660>3662;NS=45;LV=0;ORIGIN=grch38#chr4:10158243;LEN=6;TYPE=del	GT	0|0	0|0	0|0	0|0	0|0	0|1	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	1|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|1	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0
 grch38#chr4	10158256	>3655>3662_5	CC	C	60	.	AC=2;AF=0.022472;AN=89;AT=>3655>3656>3657>3658>3659>3660>3662,>3655>3656>3657>3658>3660>3662;NS=45;LV=0;ORIGIN=grch38#chr4:10158243;LEN=1;TYPE=del	GT	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|1	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	1|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0|0	0
-grch38#chr4	10158257	>3655>3662_6	C	A	60	.	AC=1;AF=0.011236;AN=89;AT=>3655>3656>3657>3658>3659>3660>3662,>3655>3656>3661>3662;NS=45;LV=0;ORIGIN=grch38#chr4:10158243;LEN=1;TYPE=snp	GT	0|0	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	0
+grch38#chr4	10158257	>3655>3662_6	C	A	60	.	AC=1;AF=0.011236;AN=89;AT=>3655>3656>3657>3658>3659>3660>3662,>3655>3656>3661>3662;NS=45;LV=0;ORIGIN=grch38#chr4:10158243;LEN=1;TYPE=snp	GT	0|0	.|.	.|.	.|0	1|.	0|.	0|.	0|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|.	.|0	.|0	.|0	.|0	.|.	.|.	.|.	.|.	.|.	.|0	.|0	.|.	0|.	.|.	.|.	.|.	.|.	.|.	.|.	0|.	.|.	.|.	.|0	.|.	.|.	0
 
 
 ```
+
+A haplotype whose deletion covers a SNP or MNP has a missing genotype (`.`) in that record, because the record does not apply to it.  Only that haplotype is set missing: the last record is the C>A of the `ACA` allele, carried by the first haplotype of the fifth sample, whose second haplotype carries the deletion `_3`.
 
 ## Source code
 
@@ -145,6 +147,42 @@ output in <a href="../data/regression/vcfwave_5.vcf">vcfwave_5.vcf</a>
 # ./vcfwave -L 10000 ../samples/test_variant_drop.vcf > ../test/data/regression/vcfwave_6.vcf
 >>> run_stdout("vcfwave -L 10000 ../samples/test_variant_drop.vcf", ext="vcf")
 output in <a href="../data/regression/vcfwave_6.vcf">vcfwave_6.vcf</a>
+
+```
+
+## Indels next to a mismatch
+
+An indel is given an anchor base from the allele next to it.  When that allele is a mismatch, the indel takes the mismatched base, and the mismatch is not reported again on its own.  Both haplotypes below change the first G and insert a repeat after it.  vcfwave used to also report the mismatch as a separate SNP: a second G>A for the first one, and a G>C that is not in the second one, where WFA had aligned the mismatch at the far end of the insertion:
+
+```python
+>>> sh("printf '##fileformat=VCFv4.2\\n#CHROM\\tPOS\\tID\\tREF\\tALT\\tQUAL\\tFILTER\\tINFO\\tFORMAT\\tS1\\nchr1\\t10\\tsnp_ins\\tGTTGCAGTACGATCGATGCATG\\tAGAGAGAGAGAGATTGCAGTACGATCGATGCATG\\t60\\tPASS\\t.\\tGT\\t0|1\\nchr1\\t10\\tsnp_ins2\\tGTTGCAGTACGATCGATGCATG\\tAACACACACACACTTGCAGTACGATCGATGCATG\\t60\\tPASS\\t.\\tGT\\t1|0\\n' | vcfwave | grep -v '^#' | cut -f1-5,10 | tr '\\t' ' '")
+chr1 10 snp_ins_1 G AGAGAGAGAGAGA 0|1
+chr1 10 snp_ins2_1 G AACACACACACAC 1|0
+
+```
+
+## Calls next to a deletion
+
+The deletion's anchor base is not deleted, so calls there are kept. Here `site1_2` deletes 109-113 on the second haplotype of each sample: the SNV on its anchor base at 108 keeps every call, and the SNV at 110 loses only the deleted haplotypes:
+
+```python
+
+>>> sh("vcfwave ../samples/vcfwave-deletion-overlap.vcf 2>/dev/null | grep -v '^##' | cut -f 2-5,10-")
+POS     ID      REF     ALT     S1      S2      S3
+108     site1_1 C       A       0|0     0|0     1|0
+108     site1_2 CGTAGC  C       0|1     0|1     0|1
+110     site1_3 T       A       1|.     0|.     0|.
+
+```
+
+## A deletion next to a mismatch
+
+A deletion can take a mismatched base as its anchor. The mismatch is then part of the deletion record and is not reported as a separate SNV, which would apply it twice to the same haplotype. This record has a single ALT:
+
+```python
+
+>>> sh("vcfwave ../samples/vcfwave-deletion-mismatch.vcf 2>/dev/null | grep -v '^#' | awk '{print $2, $3, length($4), $5, $10, $11}'")
+102 site1_1 1000 G 0|1 1|0
 
 ```
 
