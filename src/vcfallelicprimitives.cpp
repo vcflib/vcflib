@@ -445,7 +445,7 @@ int main(int argc, char** argv) {
             // nullify all the variants inside of the deletion range
             vector<int>& originalIndexes = variantAlleleIndexes[a];
             auto begin = variants.upper_bound(a.position);
-            auto end = variants.upper_bound(a.position + ref.size());
+            auto end = variants.lower_bound(a.position + ref.size()); // first base after the deletion
             for (auto i : originalIndexes) {
                 for (auto x = begin; x != end; ++x) {
                     unpackedAlleleIndexes[i][x->second.position] = ALLELE_NULL;
