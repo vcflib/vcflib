@@ -1,0 +1,6 @@
+##fileformat=VCFv4.2
+##contig=<ID=chr13,length=114364328>
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	test
+chr13	32339420	.	GC	AAA	.	.	.	GT:DP	0|1:30

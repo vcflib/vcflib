@@ -54,6 +54,8 @@ options:
                             valid post decomposition.  For biallelic
                             loci in single-sample VCFs, they should be
                             used with caution.
+    -g, --keep-geno         Keep the other sample fields (such as DP) next to
+                            GT when decomposing.
     -d, --debug             debug mode.
 
 Type: transformation
@@ -97,7 +99,7 @@ int main(int argc, char** argv) {
         /* getopt_long stores the option index here. */
         int option_index = 0;
 
-        c = getopt_long (argc, argv, "dhmkt:L:a:",
+        c = getopt_long (argc, argv, "dhmkgt:L:a:",
                          long_options, &option_index);
 
         if (c == -1)

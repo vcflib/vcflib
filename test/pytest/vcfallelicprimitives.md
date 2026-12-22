@@ -47,7 +47,7 @@ See more below.
 
 ```
 
->>> head("vcfallelicprimitives -h",29)
+>>> head("vcfallelicprimitives -h",31)
 >
 usage: ./vcfallelicprimitives [options] [file]
 >
@@ -74,6 +74,8 @@ options:
                             valid post decomposition.  For biallelic
                             loci in single-sample VCFs, they should be
                             used with caution.
+    -g, --keep-geno         Keep the other sample fields (such as DP) next to
+                            GT when decomposing.
     -d, --debug             debug mode.
 >
 Type: transformation
@@ -302,6 +304,18 @@ Now where does TAGAATCCCAATTGATGG come from?
 Output produced by test/tests/realign.py
 
 
+
+# Keeping the other sample fields
+
+The output has only the GT of each sample. Use `-g` to keep the other
+fields, such as DP:
+
+```python
+>>> sh("vcfallelicprimitives -kg ../samples/complex-geno.vcf|grep -v ^\#")
+chr13   32339420        ._1     G       AA      0       .       LEN=1;ORIGIN=chr13:32339420;TYPE=complex        GT:DP   0|1:30
+chr13   32339421        ._2     C       A       0       .       LEN=1;ORIGIN=chr13:32339420;TYPE=snp    GT:DP   0|1:30
+
+```
 
 # Complex alleles without -m
 
