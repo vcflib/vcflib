@@ -161,6 +161,31 @@ chr1 10 snp_ins2_1 G AACACACACACAC 1|0
 
 ```
 
+## Calls next to a deletion
+
+The deletion's anchor base is not deleted, so calls there are kept. Here `site1_2` deletes 109-113 on the second haplotype of each sample: the SNV on its anchor base at 108 keeps every call, and the SNV at 110 loses only the deleted haplotypes:
+
+```python
+
+>>> sh("vcfwave ../samples/vcfwave-deletion-overlap.vcf 2>/dev/null | grep -v '^##' | cut -f 2-5,10-")
+POS     ID      REF     ALT     S1      S2      S3
+108     site1_1 C       A       0|0     0|0     1|0
+108     site1_2 CGTAGC  C       0|1     0|1     0|1
+110     site1_3 T       A       1|.     0|.     0|.
+
+```
+
+## A deletion next to a mismatch
+
+A deletion can take a mismatched base as its anchor. The mismatch is then part of the deletion record and is not reported as a separate SNV, which would apply it twice to the same haplotype. This record has a single ALT:
+
+```python
+
+>>> sh("vcfwave ../samples/vcfwave-deletion-mismatch.vcf 2>/dev/null | grep -v '^#' | awk '{print $2, $3, length($4), $5, $10, $11}'")
+102 site1_1 1000 G 0|1 1|0
+
+```
+
 ## Inversions
 
 We can also handle inversions.
@@ -183,20 +208,6 @@ a	281	>1>9	AGCCGGGGCAGAAAGTTCTTCCTTGAATGTGGTCATCTGCATTTCAGCTCAGGAATCCTGCAAAAGACA
 ```
 
 Note the `INV=YES' info.
-
-## Calls next to a deletion
-
-The deletion's anchor base is not deleted, so calls there are kept. Here `site1_2` deletes 109-113 on the second haplotype of each sample: the SNV on its anchor base at 108 keeps every call, and the SNV at 110 loses only the deleted haplotypes:
-
-```python
-
->>> sh("vcfwave ../samples/vcfwave-deletion-overlap.vcf 2>/dev/null | grep -v '^##' | cut -f 2-5,10-")
-POS     ID      REF     ALT     S1      S2      S3
-108     site1_1 C       A       0|0     0|0     1|0
-108     site1_2 CGTAGC  C       0|1     0|1     0|1
-110     site1_3 T       A       1|.     0|.     0|.
-
-```
 
 # VALIDATING GENERATED OUTPUT
 
