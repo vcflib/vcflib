@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
                 {"help", no_argument, 0, 'h'},
                 {"window-size", required_argument, 0, 'w'},
                 {"reference", required_argument, 0, 'r'},
-                {"complex", required_argument, 0, 'c'},
+                {"complex", no_argument, 0, 'c'},
                 {"truth-vcf", required_argument, 0, 't'},
                 {0, 0, 0, 0}
             };

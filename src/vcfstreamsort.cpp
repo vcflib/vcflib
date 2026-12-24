@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
             //{"verbose", no_argument,       &verbose_flag, 1},
             {"help", no_argument, 0, 'h'},
             {"window", required_argument, 0, 'w'},
-            {"all", required_argument, 0, 'a'},
+            {"all", no_argument, 0, 'a'},
             {0, 0, 0, 0}
         };
         /* getopt_long stores the option index here. */

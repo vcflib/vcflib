@@ -587,6 +587,7 @@ add_pydoctest(vcfputtogetheragain)
 add_pydoctest(vcf-std)
 add_pydoctest(vcfputtogetheragain-norm)
 add_pydoctest(vcfvalidate)
+add_pydoctest(options)
 
 add_pydoctest(vcfnulldotslashdot)
 add_pydoctest(vcfclassify)

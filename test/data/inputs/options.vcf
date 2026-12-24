@@ -1,0 +1,13 @@
+##fileformat=VCFv4.2
+##INFO=<ID=AC,Number=A,Type=Integer,Description="x">
+##INFO=<ID=DP,Number=1,Type=Integer,Description="x">
+##INFO=<ID=ADR,Number=R,Type=Integer,Description="x">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="x">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="x">
+##FORMAT=<ID=PL,Number=G,Type=Integer,Description="x">
+##FORMAT=<ID=AO,Number=A,Type=Integer,Description="x">
+##contig=<ID=chr1,length=1000>
+##contig=<ID=chr2,length=1000>
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	s1
+chr1	30	.	G	T,C	30	.	AC=2,4;DP=5	GT	0/1
+chr1	10	.	A	T	30	.	AC=1;DP=5	GT	0/1

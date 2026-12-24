@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
                 {"rate",  required_argument, 0, 'r'},
                 {"scale-by",  required_argument, 0, 's'},
                 {"random-seed",  required_argument, 0, 'p'},
-                {"pseudorandom-seed",  required_argument, 0, 'q'},
+                {"pseudorandom-seed",  no_argument, 0, 'q'},
                 {0, 0, 0, 0}
             };
 

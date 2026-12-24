@@ -64,13 +64,13 @@ int main(int argc, char** argv) {
                 {"median", no_argument, 0, 'm'},
                 {"min", no_argument, 0, 'n'},
                 {"max", no_argument, 0, 'x'},
-		{"max", no_argument, 0, 'v'},
+		{"version", no_argument, 0, 'v'},
                 {0, 0, 0, 0}
             };
         /* getopt_long stores the option index here. */
         int option_index = 0;
 
-        c = getopt_long (argc, argv, "hamnxfv:i:",
+        c = getopt_long (argc, argv, "hamnxvf:i:",
                          long_options, &option_index);
 
         /* Detect the end of the options. */
