@@ -279,8 +279,9 @@ int main(int argc, char** argv) {
 	double nc   =  rn ;
 	nc -= (pow(populationTarget->ngeno,2)/rn);
 	nc -= (pow(populationBackground->ngeno,2)/rn);
-	// average sample frequency
-	double pbar = (populationTarget->af + populationBackground->af) / 2;
+	// average sample frequency, weighted by sample size
+	double pbar = ((populationTarget->ngeno * populationTarget->af)
+		       + (populationBackground->ngeno * populationBackground->af)) / rn;
 
 	// sample variance of allele A frequences over the population
 
@@ -288,9 +289,10 @@ int main(int argc, char** argv) {
 	s2 += ((populationTarget->ngeno * pow(populationTarget->af - pbar, 2))/nbar);
 	s2 += ((populationBackground->ngeno * pow(populationBackground->af - pbar, 2))/nbar);
 
-	// average heterozygosity
+	// average heterozygosity, weighted by sample size
 
-	double hbar = (populationTarget->hfrq + populationBackground->hfrq) / 2;
+	double hbar = ((populationTarget->ngeno * populationTarget->hfrq)
+		       + (populationBackground->ngeno * populationBackground->hfrq)) / rn;
 
 	//global af var
 	double pvar = pbar * (1 - pbar);
